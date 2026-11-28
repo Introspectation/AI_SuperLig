@@ -1,9 +1,14 @@
 # AI SuperLig
 
-Research repository for probabilistic prediction of the 2026-27 Turkish Super
-Lig. The audited data foundation is complete, and modeling has progressed
-through leakage-safe naive baselines to a Stage 4 independent Poisson
-development benchmark. No production or live model exists yet.
+Research repository for probabilistic prediction of Turkish Süper Lig matches.
+The completed development benchmarks span naive baselines, Poisson models,
+and the Stage 7 small-data ML challengers. The walk-forward evaluation covers
+1,413 matches across the 2021-22 through 2024-25 development seasons.
+
+The [Stage 7 challenger](reports/ML_CHALLENGER_REPORT.md) measured a paired
+log-loss difference of +0.000087 against the Stage 6 benchmark, with a 95%
+interval spanning zero. The current release contains research benchmarks.
+The 2025-26 final holdout remains sealed.
 
 The current season is not treated as a frozen one-time download. See
 `CURRENT_SEASON_DATA.md` for immutable refresh, promotion, and pre-prediction
