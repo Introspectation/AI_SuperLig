@@ -173,3 +173,12 @@ odds, follow the provider's
 Official kickoff backfill and reviewed administrative results are sourced from
 the [Turkish Football Federation](https://www.tff.org/). Exact page URLs and
 checksums are preserved in the raw manifest and review-source configuration.
+
+## License
+
+The original project code is available under the [MIT License](LICENSE).
+
+Third-party data, including source snapshots and source-derived records,
+remains subject to its upstream terms. See the
+[Football-Data fair data usage policy](https://football-data.co.uk/contact.php)
+and the [Turkish Football Federation terms of use](https://www.tff.org/Default.aspx?pageID=179).
