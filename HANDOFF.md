@@ -106,7 +106,7 @@ None. No uncommitted source, config, or documentation changes.
 - Final evaluation is chronological and walk-forward. Random splits,
   current-match statistics, future matches, final standings, and closing odds
   are forbidden. Materialize predictions before any market join.
-- Iterative-fit per-match outputs are published to nine decimals; aggregates
+- Per-match outputs are generated locally to nine decimals. Aggregate metrics
   are computed before rounding.
 - The 2025-26 holdout opens once, only after a committed Stage 8 freeze.
   Selecting or tuning after observing 2026-27 outcomes and then calling
@@ -153,25 +153,21 @@ Active snapshot, unchanged:
 TFF (read 14.09 about 20:50) showed week 5 completed on 11-13 September, with
 Gaziantep FK-Fenerbahçe scheduled for 14.09 20:00.
 
-User note: open-source data covers seasons through 2025-26 plus the current
-season via Football-Data. Refresh only through that source.
+Football-Data supplies the historical and current-season inputs under its
+[usage policy](https://football-data.co.uk/contact.php). Refresh through that
+source and keep its CSVs and match-level outputs in local storage.
 
-Promotion procedure (`CURRENT_SEASON_DATA.md`):
-
-1. Download the scheduled run's artifact into `tmp/`.
-2. Promote it:
-   - `--captured-at` = the artifact's `created_at`;
-   - `--required-through` = the latest completed date verified on TFF;
-   - `--artifact-digest` = from `gh api .../runs/RUN_ID/artifacts`.
-3. Rerun the full chain and the tests, then commit as a separate data
-   checkpoint.
+The earlier acquisition runs are historical provenance. Follow
+[the local promotion procedure](CURRENT_SEASON_DATA.md) for future reviewed
+refreshes. Verify the catalog and aggregate reports before publishing a data
+checkpoint.
 
 ## 8. Remaining work (next safe actions, in order)
 
 1. **Verify the merge:** `gh pr view 9` shows MERGED, and the `main` push CI is
    green. If the merge did not happen, ask the user; do not merge on your own.
 2. **Data checkpoint (approved):**
-   - after the scheduled acquisition runs, check whether its 2026-27 CSV covers
+   - check whether a locally acquired 2026-27 candidate covers
      the TFF-verified latest completed date;
    - promote it on a new branch from `main`, rerun the chain and tests, commit,
      push, and open a PR;
@@ -204,10 +200,10 @@ git status --short --branch
 git log --oneline -5 origin/main
 gh pr list --state all --limit 5
 gh run list --branch main --limit 3
-gh run list --workflow bootstrap-football-data.yml --limit 3
-python -m unittest discover -s tests
+python scripts/run_data_audit.py --verify-inputs
 python scripts/run_ml_challenger_evaluation.py
-git diff --exit-code -- DATA_CONTRACT.md data/processed reports config/expected_schemas.json
+python -m unittest discover -s tests
+git diff --exit-code -- DATA_CONTRACT.md reports config/expected_schemas.json
 ```
 
 Do not rerun network acquisition blindly; follow `CURRENT_SEASON_DATA.md` and

@@ -27,10 +27,14 @@ def promote(args: argparse.Namespace) -> dict[str, object]:
     source = Path(args.input).resolve()
     if not source.is_file():
         raise PromotionError(f"input snapshot does not exist: {source}")
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", args.artifact_digest):
-        raise PromotionError("artifact_digest must be sha256:<64 lowercase hex characters>")
-    if not args.acquisition_run_url.startswith("https://github.com/"):
-        raise PromotionError("acquisition_run_url must be a GitHub HTTPS URL")
+    artifact = {field: getattr(args, field) for field in audit.ACQUISITION_ARTIFACT_COLUMNS}
+    if any(value is not None for value in artifact.values()):
+        if not all(artifact.values()):
+            raise PromotionError("legacy artifact provenance requires the run URL, name and digest")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", args.artifact_digest):
+            raise PromotionError("artifact_digest must be sha256:<64 lowercase hex characters>")
+        if not args.acquisition_run_url.startswith("https://github.com/"):
+            raise PromotionError("acquisition_run_url must be a GitHub HTTPS URL")
 
     with source.open("rb") as handle:
         audit.validate_download_bytes(handle.read(4096), SOURCE_URL)
@@ -115,9 +119,7 @@ def promote(args: argparse.Namespace) -> dict[str, object]:
                 "raw_path": relative_path.as_posix(),
                 "source_url": SOURCE_URL,
                 "captured_at": captured_text,
-                "acquisition_run_url": args.acquisition_run_url,
-                "artifact_name": args.artifact_name,
-                "artifact_digest": args.artifact_digest,
+                **artifact,
                 "sha256": digest,
                 "bytes": len(raw_bytes),
                 "row_count": len(candidate),
@@ -163,14 +165,14 @@ def promote(args: argparse.Namespace) -> dict[str, object]:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Validate and immutably register a current-season CSV artifact."
+        description="Validate and immutably register a local current-season CSV."
     )
     parser.add_argument("--input", required=True, help="Downloaded 2026-27 CSV path.")
     parser.add_argument("--captured-at", required=True, help="Timezone-aware acquisition time.")
     parser.add_argument("--required-through", required=True, help="Latest completed match date.")
-    parser.add_argument("--acquisition-run-url", required=True)
-    parser.add_argument("--artifact-name", required=True)
-    parser.add_argument("--artifact-digest", required=True)
+    parser.add_argument("--acquisition-run-url", help="Run URL for a legacy acquisition artifact.")
+    parser.add_argument("--artifact-name", help="Name of the legacy acquisition artifact.")
+    parser.add_argument("--artifact-digest", help="SHA-256 digest of the legacy acquisition artifact.")
     return parser.parse_args(argv)
 
 

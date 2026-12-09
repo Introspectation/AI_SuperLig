@@ -8,7 +8,6 @@ import csv
 import hashlib
 import io
 import json
-import os
 import sys
 from collections import OrderedDict
 from pathlib import Path
@@ -42,15 +41,18 @@ HISTORICAL_SEASONS = [
 ]
 CURRENT_SEASON = "2026-27"
 SEASONS = [*HISTORICAL_SEASONS, CURRENT_SEASON]
+ACQUISITION_ARTIFACT_COLUMNS = [
+    "acquisition_run_url",
+    "artifact_name",
+    "artifact_digest",
+]
 CURRENT_SNAPSHOT_COLUMNS = [
     "season",
     "snapshot_id",
     "raw_path",
     "source_url",
     "captured_at",
-    "acquisition_run_url",
-    "artifact_name",
-    "artifact_digest",
+    *ACQUISITION_ARTIFACT_COLUMNS,
     "sha256",
     "bytes",
     "row_count",
@@ -201,8 +203,12 @@ def load_current_snapshot_catalog() -> pd.DataFrame:
     snapshots = pd.read_csv(CURRENT_SNAPSHOT_CATALOG, dtype="string")
     if snapshots.columns.tolist() != CURRENT_SNAPSHOT_COLUMNS:
         raise AuditError("Current-season snapshot catalog schema changed")
-    if snapshots.empty or snapshots[CURRENT_SNAPSHOT_COLUMNS].isna().any(axis=None):
+    required = snapshots.drop(columns=ACQUISITION_ARTIFACT_COLUMNS)
+    if snapshots.empty or required.isna().any(axis=None):
         raise AuditError("Current-season snapshot catalog is empty or contains nulls")
+    empty_artifact_fields = snapshots[ACQUISITION_ARTIFACT_COLUMNS].isna()
+    if (empty_artifact_fields.any(axis=1) & ~empty_artifact_fields.all(axis=1)).any():
+        raise AuditError("Snapshot catalog contains incomplete artifact provenance")
     if set(snapshots["season"]) != {CURRENT_SEASON}:
         raise AuditError("Snapshot catalog contains an unexpected season")
     for column in ["snapshot_id", "raw_path", "captured_at"]:
@@ -365,6 +371,8 @@ def load_review_config() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
 
 def validate_download_bytes(content_start: bytes, source_url: str) -> None:
     stripped = content_start.lstrip()
+    if not stripped:
+        raise AuditError(f"Empty CSV from {source_url}")
     if stripped.startswith((b"<html", b"<!DOCTYPE", b"<!doctype")):
         raise AuditError(f"HTML returned instead of CSV: {source_url}")
     header = content_start.splitlines()[0].decode("utf-8-sig", errors="replace")
@@ -372,56 +380,7 @@ def validate_download_bytes(content_start: bytes, source_url: str) -> None:
         raise AuditError(f"Unexpected CSV header from {source_url}: {header[:160]}")
 
 
-def download_missing_source(source: pd.Series, target: Path) -> None:
-    try:
-        import requests
-    except ImportError as exc:  # pragma: no cover - dependency error path
-        raise AuditError("requests is required to download missing raw files") from exc
-
-    temp = target.with_suffix(target.suffix + ".download")
-    if temp.exists():
-        raise AuditError(
-            f"Previous incomplete download exists: {temp}. Inspect it explicitly; "
-            "the audit will not overwrite it."
-        )
-
-    target.parent.mkdir(parents=True, exist_ok=True)
-    url = str(source["source_url"])
-    try:
-        with requests.get(
-            url,
-            stream=True,
-            timeout=(20, 60),
-            headers={"User-Agent": "AI-SuperLig-Phase0-Data-Audit/1.0"},
-        ) as response:
-            response.raise_for_status()
-            with temp.open("xb") as handle:
-                for chunk in response.iter_content(chunk_size=64 * 1024):
-                    if chunk:
-                        handle.write(chunk)
-        with temp.open("rb") as handle:
-            validate_download_bytes(handle.read(4096), url)
-        actual_hash = sha256_file(temp)
-        expected_hash = str(source["sha256"])
-        if actual_hash != expected_hash:
-            raise AuditError(
-                f"Upstream snapshot changed for {source['season']}: expected SHA-256 "
-                f"{expected_hash}, got {actual_hash}. The .download file was preserved "
-                "for explicit review."
-            )
-        if temp.stat().st_size != int(source["bytes"]):
-            raise AuditError(
-                f"Byte-size mismatch for {source['season']}: expected "
-                f"{source['bytes']}, got {temp.stat().st_size}"
-            )
-        os.replace(temp, target)
-    except AuditError:
-        raise
-    except Exception as exc:
-        raise AuditError(f"Download failed for {source['season']} ({url}): {exc}") from exc
-
-
-def ensure_raw_sources(sources: pd.DataFrame, offline: bool) -> pd.DataFrame:
+def ensure_raw_sources(sources: pd.DataFrame) -> pd.DataFrame:
     manifest_rows: list[dict[str, Any]] = []
     failures: list[str] = []
 
@@ -431,10 +390,12 @@ def ensure_raw_sources(sources: pd.DataFrame, offline: bool) -> pd.DataFrame:
         if not target.is_relative_to(RAW_DIR.resolve()):
             raise AuditError(f"Raw source path escapes the raw-data directory: {target}")
         try:
-            if not target.exists():
-                if offline:
-                    raise AuditError(f"Missing raw file in offline mode: {target}")
-                download_missing_source(source, target)
+            if not target.is_file():
+                raise AuditError(
+                    f"Missing local CSV: {source['raw_path']}. Obtain the locked "
+                    f"snapshot from {source['source_url']} or your local archive. "
+                    "See data/raw/football_data/README.md."
+                )
 
             with target.open("rb") as handle:
                 validate_download_bytes(handle.read(4096), str(source["source_url"]))
@@ -467,17 +428,7 @@ def ensure_raw_sources(sources: pd.DataFrame, offline: bool) -> pd.DataFrame:
             failures.append(str(exc))
 
     if failures:
-        failure_report = [
-            "# Data audit blocked: source acquisition failure",
-            "",
-            "**Verdict: NO-GO.** No audit result was invented or substituted.",
-            "",
-            "## Failures",
-            "",
-        ]
-        failure_report.extend(f"- {failure}" for failure in failures)
-        write_text(REPORTS_DIR / "DATA_AUDIT.md", "\n".join(failure_report))
-        raise AuditError("; ".join(failures))
+        raise AuditError("\n".join(failures))
 
     return pd.DataFrame(manifest_rows)
 
@@ -1426,6 +1377,21 @@ def generate_audit_report(
         for row in aliases.itertuples()
     ]
 
+    active_source = active_current_snapshot()
+    if pd.isna(active_source["acquisition_run_url"]):
+        active_provenance = [
+            "The active 2026-27 snapshot was acquired manually from",
+            f"[its Football-Data source]({active_source['source_url']}).",
+            f"Its raw SHA-256 is `{active_snapshot['sha256']}`. The snapshot catalog and revision",
+        ]
+    else:
+        active_provenance = [
+            "The active 2026-27 snapshot was acquired separately in",
+            f"[this workflow run]({active_source['acquisition_run_url']}).",
+            f"Its artifact digest is `{active_source['artifact_digest']}` and its raw",
+            f"SHA-256 is `{active_snapshot['sha256']}`. The snapshot catalog and revision",
+        ]
+
     lines = [
         "# Turkish Super Lig data audit: 2017-18 through 2026-27",
         "",
@@ -1472,10 +1438,7 @@ def generate_audit_report(
         "No mirror or invented substitute entered the audit. The successful acquisition",
         f"used {acquisition['method']} in [this workflow run]({acquisition['run_url']}).",
         f"Historical artifact digest: `{acquisition['artifact_digest']}`. {acquisition['verification']}",
-        "The active 2026-27 snapshot was acquired separately in",
-        f"[this workflow run]({active_current_snapshot()['acquisition_run_url']}).",
-        f"Its artifact digest is `{active_current_snapshot()['artifact_digest']}` and its raw",
-        f"SHA-256 is `{active_snapshot['sha256']}`. The snapshot catalog and revision",
+        *active_provenance,
         "audit retain every future capture instead of overwriting earlier bytes.",
         "The per-file URLs, byte sizes, and hashes are reproduced in",
         "`raw_file_manifest.csv`; live capture and revision evidence is in",
@@ -1862,7 +1825,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--offline",
         action="store_true",
-        help="Fail if a raw file is missing instead of attempting an HTTPS download.",
+        help="Compatibility flag. Audits always use local files.",
+    )
+    parser.add_argument(
+        "--verify-inputs",
+        action="store_true",
+        help="Verify local CSV headers, checksums and byte counts before a full audit.",
     )
     parser.add_argument(
         "--write-schema-lock",
@@ -1876,7 +1844,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         sources = load_source_catalog()
-        manifest = ensure_raw_sources(sources, offline=args.offline)
+        manifest = ensure_raw_sources(sources)
+        if args.verify_inputs:
+            print(f"Verified {len(manifest)} local Football-Data snapshots.")
+            return 0
         frames = read_raw_frames(sources)
         lock_or_validate_schemas(frames, write_schema_lock=args.write_schema_lock)
         evidence = build_evidence(frames, manifest)

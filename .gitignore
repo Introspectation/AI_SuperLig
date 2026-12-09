@@ -38,3 +38,10 @@ tmp/
 temp/
 *.tmp
 
+# Local Football-Data inputs and match-level outputs
+/data/raw/football_data/*.csv
+/data/processed/canonical_matches.csv
+/data/processed/market_benchmark.csv
+/reports/*_predictions.csv
+/reports/suspected_non_played_matches.csv
+

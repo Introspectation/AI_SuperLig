@@ -1071,7 +1071,7 @@ def write_outputs(
 def main() -> int:
     try:
         sources = audit.load_source_catalog()
-        manifest = audit.ensure_raw_sources(sources, offline=True)
+        manifest = audit.ensure_raw_sources(sources)
         frames = audit.read_raw_frames(sources)
         audit.lock_or_validate_schemas(frames, write_schema_lock=False)
         evidence = audit.build_evidence(frames, manifest)

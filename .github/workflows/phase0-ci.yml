@@ -21,6 +21,15 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
+      - name: Check local data files are untracked
+        shell: bash
+        run: |
+          tracked=$(git ls-files --cached --ignored --exclude-standard -- data/raw/football_data data/processed reports)
+          if [[ -n "$tracked" ]]; then
+            printf 'Local data files are tracked:\n%s\n' "$tracked" >&2
+            exit 1
+          fi
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -30,32 +39,18 @@ jobs:
       - name: Install pinned dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Run regression tests
-        run: python -m unittest discover -s tests -v
-
-      - name: Rebuild every modeling stage through the ML challengers without network access
-        run: python scripts/run_ml_challenger_evaluation.py
-
-      - name: Verify committed outputs are reproducible
+      - name: Run regression tests with synthetic inputs
         run: >-
-          git diff --exit-code --
-          DATA_CONTRACT.md
-          data/processed
-          reports
-          config/expected_schemas.json
-
-      - name: Upload audit reports
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: data-foundation-outputs
-          path: |
-            DATA_CONTRACT.md
-            EVALUATION_PROTOCOL.md
-            LEAKAGE_CONTRACT.md
-            MODEL_DESIGN.md
-            ROADMAP.md
-            data/processed/
-            reports/
-          if-no-files-found: error
-          retention-days: 14
+          python -m unittest -v
+          tests.test_public_data
+          tests.test_dixon_coles_fit
+          tests.test_dixon_coles_evaluation.DecaySelectionTests
+          tests.test_ml_challenger_evaluation.LogitFitTests
+          tests.test_ml_challenger_evaluation.ClubContextTests
+          tests.test_ml_challenger_evaluation.PenaltySelectionTests
+          tests.test_poisson_evaluation.PoissonModelTests
+          tests.test_promoted_prior_evaluation.BlendAndMixtureTests
+          tests.test_promoted_prior_evaluation.PromotedStatusTests
+          tests.test_promoted_prior_evaluation.KSelectionTests
+          tests.test_promoted_prior_evaluation.PriorLeakageTests.test_prior_pools_only_seasons_before_the_target
+          tests.test_tff_kickoff_bootstrap

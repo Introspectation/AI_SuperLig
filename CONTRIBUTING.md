@@ -41,6 +41,11 @@ normalize, re-save, or overwrite them. A source refresh requires explicit
 review, updated checksums, a regenerated audit, and an explanation in the
 commit body.
 
+Use the [local input guide](data/raw/football_data/README.md) to verify an
+authorized copy from the provider. Keep Football-Data CSVs, generated match
+tables, and per-match prediction and review CSVs local. Stage source metadata,
+code, and aggregate reports for review.
+
 The source-derived TFF kickoff snapshot and its response manifest under
 `data/raw/tff/` follow the same immutability rule. Their bootstrap command
 validates an existing pair and refuses to overwrite either file.

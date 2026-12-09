@@ -1,6 +1,7 @@
 # Generated data products
 
-Run `python scripts/run_data_foundation.py` to regenerate these files:
+With [verified local inputs](../raw/football_data/README.md), run
+`python scripts/run_data_foundation.py` to regenerate these local files:
 
 - `canonical_matches.csv`: audited match/result history with canonical team
   identities, complete kickoff times, conservative result-availability
