@@ -16,23 +16,23 @@ freshness gates.
 
 ## Reproduce the data foundation
 
-Create a Python environment, install the pinned lightweight dependencies, then
-run the complete offline pipeline:
+Place the exact Football-Data snapshots listed in the
+[local input guide](data/raw/football_data/README.md) in your checkout. The
+catalogs record source URLs, byte counts, and SHA-256 values. Install the pinned
+dependencies, verify the inputs, and run the offline pipeline:
 
 ```powershell
 python -m pip install -r requirements.txt
+python scripts/run_data_audit.py --verify-inputs
 python scripts/run_data_foundation.py
 ```
 
-The second command is the single reproducibility command. It verifies immutable
-raw-file checksums and locked schemas, regenerates the Phase 0 audit, then
-rebuilds the canonical and market tables. Normal builds are offline and fail
-loudly if a source snapshot, reviewed discrepancy, or expected schema changes.
+The build verifies immutable raw-file checksums and locked schemas, regenerates
+the Phase 0 audit, and creates the local canonical and market tables. Missing
+files and checksum mismatches stop the build before it replaces audit reports.
 
-Source acquisition is intentionally separate from normal builds. The committed
-Football-Data snapshots can be restored by the Phase 0 audit from their
-catalogued checksums. The official TFF kickoff snapshot can be recreated only
-into an empty raw-data target with:
+The official TFF kickoff snapshot has a separate bootstrap that recreates it
+into an empty raw-data target:
 
 ```powershell
 python scripts/bootstrap_tff_kickoffs.py
@@ -53,10 +53,13 @@ immutable manifest and refuses to overwrite an existing snapshot.
 - `LEAKAGE_CONTRACT.md`: non-negotiable time and feature rules.
 
 Additional CSVs preserve season summaries, odds coverage, approved aliases,
-schema changes, source provenance, and reviewed administrative-result rows.
+schema changes, and source provenance. The reviewed administrative-result rows
+are generated locally as `reports/suspected_non_played_matches.csv`.
 The audit fails if its detected candidate set diverges from the reviewed config.
 
 ## Canonical outputs
+
+The offline build writes the match-level tables locally:
 
 - `data/processed/canonical_matches.csv`: one traceable match row with kickoff,
   conservative result availability, on-pitch score targets, eligibility, and
@@ -146,10 +149,14 @@ challengers, nested penalty selection, and ablations with:
 python scripts/run_ml_challenger_evaluation.py
 ```
 
-This writes `reports/ML_CHALLENGER_REPORT.md`, per-match predictions, metrics,
-the penalty grid, the penalty selection table, and fitted coefficients. CI runs
-this command and verifies that every committed output reproduces. It is the
-slowest stage; see `HANDOFF.md` for current runtimes.
+This writes `reports/ML_CHALLENGER_REPORT.md`, local per-match predictions,
+metrics, the penalty grid, the penalty selection table, and fitted
+coefficients. Use the verified snapshots for this full reproduction:
+
+```powershell
+python -m unittest discover -s tests -v
+git diff --exit-code -- DATA_CONTRACT.md reports config/expected_schemas.json
+```
 
 Before any future live forecast, run the age-and-coverage gate documented in
 `CURRENT_SEASON_DATA.md`. A successful offline build alone does not mean the
@@ -158,9 +165,11 @@ upstream current-season source is fresh.
 ## Git and CI
 
 Work happens on short-lived branches and enters `main` through pull requests.
-See `CONTRIBUTING.md` for the branch and commit convention. GitHub Actions
-re-runs tests and the complete offline data foundation; deployment/CD is
-intentionally absent until the project has a deployable live system.
+See `CONTRIBUTING.md` for the branch and commit convention. The
+[public CI workflow](.github/workflows/phase0-ci.yml) checks that local data is
+untracked and runs regression tests with synthetic inputs, including source
+validation and leakage checks. The full match-level rebuild and integration
+tests run locally using the verified source snapshots.
 
 ## Source
 

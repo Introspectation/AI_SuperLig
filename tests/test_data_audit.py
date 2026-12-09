@@ -21,7 +21,7 @@ class DataAuditTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.sources = audit.load_source_catalog()
-        cls.manifest = audit.ensure_raw_sources(cls.sources, offline=True)
+        cls.manifest = audit.ensure_raw_sources(cls.sources)
         cls.frames = audit.read_raw_frames(cls.sources)
         cls.evidence = audit.build_evidence(cls.frames, cls.manifest)
 

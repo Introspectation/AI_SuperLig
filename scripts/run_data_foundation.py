@@ -8,7 +8,7 @@ import run_data_audit
 
 
 def main() -> int:
-    audit_status = run_data_audit.main(["--offline"])
+    audit_status = run_data_audit.main([])
     if audit_status != 0:
         return audit_status
     return build_canonical_data.main()

@@ -1,8 +1,8 @@
 # Current-season data operations
 
-The 2026-27 season is a live, revisable source rather than a one-time historical
-file. Every acquisition is stored under a timestamped, checksum-bearing path.
-An older raw file is never edited, replaced, or deleted.
+The 2026-27 season is a revisable source. Each local acquisition is stored at
+a timestamped, checksum-bearing path. Keep the earlier raw versions in your
+local archive and track their provenance in `config/current_season_snapshots.csv`.
 
 ## Current status
 
@@ -13,42 +13,33 @@ completed through 13 September.
 
 ## Acquire and promote a refresh
 
-GitHub Actions checks Football-Data every day at 05:30 Europe/Istanbul and can
-also be started manually:
+Acquire the CSV manually from the
+[official Football-Data season URL](https://www.football-data.co.uk/mmz4281/2627/T1.csv)
+under the [provider's usage policy](https://football-data.co.uk/contact.php).
+Save the original bytes locally, record the actual capture time with a timezone,
+and independently establish the latest completed match date. Substitute those
+two observed values in this example:
 
 ```powershell
-gh workflow run bootstrap-football-data.yml --ref main
-gh run list --workflow bootstrap-football-data.yml --limit 3
-gh run watch RUN_ID
-gh run download RUN_ID --name football-data-superlig-2017-2027 --dir tmp/current-season
-```
-
-Inspect the run's artifact metadata and then promote only if the source covers
-the latest completed match date required by the forecast:
-
-```powershell
-gh api repos/Introspectation/AI_SuperLig/actions/runs/RUN_ID/artifacts
-
 python scripts/promote_current_season_snapshot.py `
-  --input tmp/current-season/data/raw/football_data/2026-27.csv `
+  --input tmp/current-season/2026-27.csv `
   --captured-at 2026-09-14T05:30:00Z `
-  --required-through 2026-09-13 `
-  --acquisition-run-url https://github.com/Introspectation/AI_SuperLig/actions/runs/RUN_ID `
-  --artifact-name football-data-superlig-2017-2027 `
-  --artifact-digest sha256:ARTIFACT_DIGEST
+  --required-through 2026-09-13
 
+python scripts/run_data_audit.py --verify-inputs
 python scripts/run_data_foundation.py
 ```
 
 Promotion fails before writing anything when the response is not a CSV, the
 schema changes, match keys duplicate, row/date coverage regresses, or the
 candidate does not reach `--required-through`. A successful promotion appends
-`config/current_season_snapshots.csv`, writes a new immutable raw file, and
-leaves schema-lock changes for explicit review.
+`config/current_season_snapshots.csv` and writes a new immutable CSV in the
+Git-ignored data directory. Existing GitHub acquisition fields record
+historical provenance. Manual sources use the official URL, capture time and
+file checksum.
 
-The scheduled workflow only creates a short-lived acquisition artifact. It
-does not push to `main`; promotion, generated-report review, checkpoint commit,
-pull request, and CI remain deliberate maintainer actions.
+Review the snapshot catalog and aggregate report diffs before publishing a
+data checkpoint. Keep the raw CSVs and match-level outputs in local storage.
 
 ## Pre-prediction gate
 
